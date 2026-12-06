@@ -6,6 +6,7 @@ using PgQuery.AnalyzerLib.GenericWalkers.WalkerBase;
 using PgQuery.AnalyzerLib.Services.Models.DbModels;
 using PgQuery.AnalyzerLib.Services.Models.DbModels.PlainModels;
 using PgQuery.Analyzers.Models.ParametersTypeCastAnalyzer;
+using PgQuery.Parser;
 using PgQueryAnalyzerLib;
 using PgQueryAnalyzerLib.AnalyzeContext;
 using PgQueryAnalyzerLib.GenericWalkers;
@@ -33,7 +34,7 @@ namespace AnalyzeManagers
         private List<Type> analyzersTypes;
 
         string parsedStmtJson;
-        private ParseResult parsedPgSqlExprs;
+        private PgQuery.ParseResult parsedPgSqlExprs;
         private List<PLpgSQL_stmt> parsedPlPgSqlStmts;
         private List<string> ParametersList;
         private string stmtType;
@@ -280,7 +281,7 @@ namespace AnalyzeManagers
             {
                 parsedStmtJson = parser.GetQueryParseTree(rewritedQuery);
 
-                parsedPgSqlExprs = ParseResult.Parser.ParseJson(parsedStmtJson);
+                parsedPgSqlExprs = PgQuery.ParseResult.Parser.ParseJson(parsedStmtJson);
 
                 if (new List<Node.NodeOneofCase>()
                 {

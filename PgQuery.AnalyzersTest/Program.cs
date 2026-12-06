@@ -2,6 +2,7 @@
 using DMLOpsAnalyzer.Analyzer;
 using Google.Protobuf;
 using PgQuery;
+using PgQuery.Parser;
 using PgQueryAnalyzerLib;
 using PgQueryAnalyzerLib.AnalyzeContext;
 using PgQueryAnalyzerLib.GenericWalkers;
@@ -523,13 +524,13 @@ select test.test()
             var selectFromFunJson = parser.GetQueryParseTree(selectFromFUnc);
             var selectArr = parser.GetQueryProtobufParseTree(select_examp);
 
-            var selectPtb = ParseResult.Parser.ParseFrom(selectArr);
+            var selectPtb = PgQuery.ParseResult.Parser.ParseFrom(selectArr);
 
             //var pf3 = parser.GetPlPgQueryJsonParseTree(func);
 
-            string assign = parser.GetQueryParseTreeWithOptions(q, 3);
+            string assign = parser.GetQueryParseTreeWithOptions(q, (ParseMode)3);
 
-            var assignPtb = ParseResult.Parser.ParseJson(assign);
+            var assignPtb = PgQuery.ParseResult.Parser.ParseJson(assign);
 
             string queryPTree = parser.GetQueryParseTree(query);
 
@@ -546,7 +547,7 @@ select test.test()
             var assignExpr = bodyPtb.PLpgSQLFunction.Action.PLpgSQLStmtBlock.Body[2].PLpgSQLStmtAssign.Expr.PLpgSQLExpr;
 
             var assignExprParseTreePtb = parser
-                .GetQueryProtobufParseTreeWithOptions<ParseResult>(assignExpr.Query, (int)assignExpr.ParseMode);
+                .GetQueryProtobufParseTreeWithOptions<PgQuery.ParseResult>(assignExpr.Query, (ParseMode)assignExpr.ParseMode);
             //var defBody = parser.GetQueryParseTreeWithOptions(defPtb.Stmts[0].Stmt.CreateFunctionStmt.Options[0].DefElem.Arg.List.Items[0].String.Sval, 0);
             //var bodyPtb = ParseResult.Parser.ParseJson(funBody.Trim('\n', '[', ']'));
 

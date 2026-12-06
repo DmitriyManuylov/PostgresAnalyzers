@@ -1,7 +1,7 @@
 ﻿using PgQuery;
+using PgQuery.Parser;
 using PgQueryAnalyzerLib.AnalyzeContext;
 using PgQueryAnalyzerLib.Models;
-using PgQueryParser;
 using System;
 using System.Collections.Generic;
 using System.Linq;

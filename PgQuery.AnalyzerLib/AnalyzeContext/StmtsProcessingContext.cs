@@ -3,6 +3,7 @@ using Google.Protobuf;
 using PgQuery;
 using PgQuery.AnalyzerLib.GenericWalkers.WalkerBase;
 using PgQuery.AnalyzerLib.Services.Models.DbModels.PlainModels;
+using PgQuery.Parser;
 using PgQueryAnalyzerLib.GenericWalkers;
 using PgQueryAnalyzerLib.Models;
 using PgQueryAnalyzerLib.Services.Models.DbModels.PlainModels;

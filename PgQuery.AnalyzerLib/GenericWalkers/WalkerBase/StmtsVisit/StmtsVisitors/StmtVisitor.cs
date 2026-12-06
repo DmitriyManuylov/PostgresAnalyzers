@@ -75,9 +75,9 @@ namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
                 return;
 
             var parsedStmt = _parser
-                .GetQueryProtobufParseTreeWithOptions<ParseResult>(
+                .GetQueryProtobufParseTreeWithOptions<PgQuery.ParseResult>(
                     expr.Query,
-                    (int)expr.ParseMode);
+                    (Parser.ParseMode)expr.ParseMode);
 
             expr.ParsedStmt = parsedStmt?.Stmts[0];
 
