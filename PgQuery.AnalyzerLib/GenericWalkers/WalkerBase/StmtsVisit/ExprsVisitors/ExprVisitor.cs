@@ -22,7 +22,6 @@ namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
             {
                 PgSqlNode = expr
             };
-
             context.ProcessDirectTraversal(node);
 
             switch (expr.NodeCase)
@@ -64,6 +63,7 @@ namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
                     VisitColumnRef(expr.ColumnRef, context);
                     break;
                 case Node.NodeOneofCase.AExpr:
+                    node.LocationStart = expr.AExpr.Location;
                     VisitAExpr(expr.AExpr, context);
                     break;
                 case Node.NodeOneofCase.JoinExpr:
@@ -114,6 +114,9 @@ namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
                 case Node.NodeOneofCase.ParamRef:
                     VisitParamRef(expr.ParamRef, context);
                     break;
+                case Node.NodeOneofCase.TypeName:
+                    VisitTypeName(expr.TypeName, context);
+                    break;
                 case Node.NodeOneofCase.CoalesceExpr:
                     VisitCoalesceExpr(expr.CoalesceExpr, context);
                     break;
@@ -131,6 +134,9 @@ namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
                     break;
                 case Node.NodeOneofCase.IndexElem:
                     VisitIndexElem(expr.IndexElem, context);
+                    break;
+                case Node.NodeOneofCase.AConst:
+                    VisitAConstExpr(expr.AConst, context);
                     break;
                 default:
                     break;

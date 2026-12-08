@@ -16,6 +16,8 @@ namespace PgQueryAnalyzerLib.Models
 
     public class PgGenericNode
     {
+        public int LocationStart { get; set; }
+        public int LocationEnd { get; set; }
         private Node pgSqlNode;
         private PLpgSQL_stmt pLpgSQL_Stmt;
         public string SubOperation {  get; set; }

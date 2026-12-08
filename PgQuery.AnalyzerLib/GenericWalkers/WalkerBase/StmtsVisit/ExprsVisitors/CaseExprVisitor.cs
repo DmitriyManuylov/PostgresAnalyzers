@@ -1,4 +1,5 @@
-﻿using PgQuery;
+﻿using Google.Protobuf.WellKnownTypes;
+using PgQuery;
 using PgQueryAnalyzerLib.AnalyzeContext;
 using System;
 using System.Collections.Generic;
@@ -15,6 +16,9 @@ namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
             ArgumentNullException.ThrowIfNull(caseExpr);
 
             var node = context.PgGenericNodes.Peek();
+
+            node.LocationStart = caseExpr.Location;
+            node.LocationEnd = context.ScanTokens.TryGetValue(node.LocationStart, out var value) ? value.End : node.LocationStart;
 
             context.PgTreeWalker.ProcessCaseExpr_DirectTraversal(node);
 

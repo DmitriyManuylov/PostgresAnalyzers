@@ -14,6 +14,8 @@ namespace PgQuery.Analyzers.Models.ParametersTypeCastAnalyzer
         public string TypeCastName {  get; set; }
         public string TypeCastMod {  get; set; }
         public bool IsArray { get; set; } = false;
+        public int LocationStart { get; set; }
+        public int LocationEnd { get; set; }
         public ComparableDBColumn ComparableDBColumn { get; set; }
     }
 }

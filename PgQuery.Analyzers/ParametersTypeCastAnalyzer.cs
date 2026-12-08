@@ -1,8 +1,10 @@
 ﻿using DataChangeAnalyzer.Models.DBModels;
+using Google.Protobuf;
 using PgQuery;
 using PgQuery.AnalyzerLib.GenericWalkers;
 using PgQuery.AnalyzerLib.GenericWalkers.Models.SemanticAnalyzer;
 using PgQuery.Analyzers.Models.ParametersTypeCastAnalyzer;
+using PgQuery.Parser;
 using PgQueryAnalyzerLib.AnalyzeContext;
 using PgQueryAnalyzerLib.GenericWalkers;
 using PgQueryAnalyzerLib.Models;
@@ -42,9 +44,9 @@ namespace Analyzers
 
         }
 
-        protected override void ProcessParamRef_DirectTraversal(PgGenericNode node)
+        protected override void ProcessParamRef_ReverseTraversal(PgGenericNode node)
         {
-            base.ProcessParamRef_DirectTraversal(node);
+            base.ProcessParamRef_ReverseTraversal(node);
 
             var scope = CurrentScope as QueryScope;
 
@@ -64,7 +66,7 @@ namespace Analyzers
 
             var stackList = Context.PgGenericNodes.ToList();
 
-            TypeCast typeCastStmt = null;
+            PgGenericNode typeCastStmt = null;
             string parameterName = Context.QueryParameters[paramRef.Number - 1];
             TableModel comparableTable = null;
 
@@ -85,7 +87,7 @@ namespace Analyzers
                 switch (parentNode?.PgSqlNode.NodeCase)
                 {
                     case Node.NodeOneofCase.TypeCast:
-                        typeCastStmt = parentNode.PgSqlNode.TypeCast;
+                        typeCastStmt = parentNode;
                         break;
                     case Node.NodeOneofCase.AExpr:
                         A_Expr expr = parentNode.PgSqlNode.AExpr;
@@ -145,7 +147,7 @@ namespace Analyzers
 
             var indices = comparableTable?.Indices.Where(index => index.Columns.Any(col => col.ColumnName == columnRefName));
             var column = comparableTable.Columns.FirstOrDefault(col => col.ColumnName == columnRefName);
-
+            
             var parameterTypeCastAnalyzeModel = new ParameterTypeCastAnalyzeModel
             {
                 ParameterName = parameterName,
@@ -163,12 +165,16 @@ namespace Analyzers
             if (typeCastStmt != null)
             {
                 parameterTypeCastAnalyzeModel.HasCast = true;
-                parameterTypeCastAnalyzeModel.TypeCastName = typeCastStmt.TypeName.Names.LastOrDefault()?.String.Sval;
-                parameterTypeCastAnalyzeModel.TypeCastMod = typeCastStmt.TypeName.Typmods.FirstOrDefault()?.AConst?.Ival.Ival.ToString();
-                parameterTypeCastAnalyzeModel.IsArray = typeCastStmt.TypeName.ArrayBounds.Any();
+                parameterTypeCastAnalyzeModel.TypeCastName = typeCastStmt.PgSqlNode.TypeCast.TypeName.Names.LastOrDefault()?.String.Sval;
+                parameterTypeCastAnalyzeModel.TypeCastMod = typeCastStmt.PgSqlNode.TypeCast.TypeName.Typmods.FirstOrDefault()?.AConst?.Ival.Ival.ToString();
+                parameterTypeCastAnalyzeModel.IsArray = typeCastStmt.PgSqlNode.TypeCast.TypeName.ArrayBounds.Any();
+                parameterTypeCastAnalyzeModel.LocationStart = typeCastStmt.LocationStart;
+                parameterTypeCastAnalyzeModel.LocationEnd = typeCastStmt.LocationEnd;
             }
             else
             {
+                parameterTypeCastAnalyzeModel.LocationStart = node.LocationStart;
+                parameterTypeCastAnalyzeModel.LocationEnd = node.LocationEnd;
                 parameterTypeCastAnalyzeModel.HasCast = false;
             }
 

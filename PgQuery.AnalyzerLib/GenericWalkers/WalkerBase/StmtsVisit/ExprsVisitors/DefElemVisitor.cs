@@ -1,13 +1,4 @@
-﻿using Google.Protobuf;
-using PgQuery;
-using PgQueryAnalyzerLib.AnalyzeContext;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Text.Json;
-using System.Threading.Tasks;
-using static System.Net.Mime.MediaTypeNames;
+﻿using PgQueryAnalyzerLib.AnalyzeContext;
 
 namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
 {
@@ -15,6 +6,13 @@ namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
     {
         private void VisitDefElem(DefElem defElem, StmtsProcessingContext context)
         {
+            ArgumentNullException.ThrowIfNull(defElem);
+
+            var node = context.PgGenericNodes.Peek();
+
+            node.LocationStart = defElem.Location;
+            node.LocationEnd = context.ScanTokens.TryGetValue(node.LocationStart, out var value) ? value.End : node.LocationStart;
+
             switch (defElem.Defname)
             {
                 case "as":

@@ -22,7 +22,6 @@ namespace PgQueryAnalyzerLib.AnalyzeContext
 
     public class StmtsProcessingContext
     {
-
         public StmtsProcessingContext(List<string> queryParameters)
         {
             PgGenericNodes = new();
@@ -36,6 +35,7 @@ namespace PgQueryAnalyzerLib.AnalyzeContext
         public GenericPgTreeWalker PgTreeWalker { get; set; }
 
         public Stack<PgGenericNode> PgGenericNodes { get; private set; }
+        public Dictionary<int, ScanToken> ScanTokens;
 
         public HashSet<TableModel> DBTablesList { get; set; }
         public List<DBFunctionPlainModel> DBFunctionList { get; set; } = new List<DBFunctionPlainModel>();
@@ -97,7 +97,13 @@ namespace PgQueryAnalyzerLib.AnalyzeContext
         public PgGenericNode ProcessReverseTraversal(PgGenericNode node)
         {
             PgTreeWalker.ProcessReverseTraversalInternal(node);
-            return PgGenericNodes.Pop();
+            PgGenericNodes.Pop();
+            var parent = PgGenericNodes.TryPeek(out var result) ? result : null;
+
+            if (parent is not null && node.LocationEnd > parent.LocationEnd)
+                parent.LocationEnd = node.LocationEnd;
+
+            return node;
         }
 
         public PgGenericNode GetNearestNodeByType(Node.NodeOneofCase nodeOneofCase)

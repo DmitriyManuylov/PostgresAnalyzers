@@ -7,14 +7,11 @@ using PgQuery.AnalyzerLib.Services.Models.DbModels;
 using PgQuery.AnalyzerLib.Services.Models.DbModels.PlainModels;
 using PgQuery.Analyzers.Models.ParametersTypeCastAnalyzer;
 using PgQuery.Parser;
-using PgQueryAnalyzerLib;
 using PgQueryAnalyzerLib.AnalyzeContext;
 using PgQueryAnalyzerLib.GenericWalkers;
 using PgQueryAnalyzerLib.GenericWalkers.Models;
 using PgQueryAnalyzerLib.Services;
 using PgQueryAnalyzerLib.Services.Models.DbModels.PlainModels;
-using PgQueryParser;
-using PgQueryParser.CustomExceptions;
 using System.Configuration;
 using System.Net.NetworkInformation;
 using System.Text.Json;
@@ -38,6 +35,8 @@ namespace AnalyzeManagers
         private List<PLpgSQL_stmt> parsedPlPgSqlStmts;
         private List<string> ParametersList;
         private string stmtType;
+        
+        private Dictionary<int, ScanToken> ScanTokens;
 
         public bool IsResultSet { get; private set; } = false;
 
@@ -92,7 +91,7 @@ namespace AnalyzeManagers
                 dbEntitiesService = new DbEntitiesService();
             }
 
-            if ((columns is null || !columns.Any()) && isDbHostAvailable)
+            if ((columns is null || columns.Count == 0) && isDbHostAvailable)
             {
                 try
                 {
@@ -108,7 +107,7 @@ namespace AnalyzeManagers
                 }
             }
 
-            if ((indices is null || !indices.Any()) && isDbHostAvailable)
+            if ((indices is null || indices.Count == 0) && isDbHostAvailable)
             {
                 try
                 {
@@ -129,7 +128,7 @@ namespace AnalyzeManagers
                 SetTables(columns, indices);
             }
 
-            if ((functions is null || !functions.Any()) && isDbHostAvailable)
+            if ((functions is null || functions.Count == 0) && isDbHostAvailable)
             {
                 try
                 {
@@ -145,7 +144,7 @@ namespace AnalyzeManagers
                 }
             }
 
-            Dictionary<string, DBFunctionPlainModel> functionsDictionary = new Dictionary<string, DBFunctionPlainModel>();
+            Dictionary<string, DBFunctionPlainModel> functionsDictionary = [];
 
             functions?.ForEach(f => functionsDictionary.TryAdd($"{f.NspName}.{f.FuncName}", f));
 
@@ -158,6 +157,12 @@ namespace AnalyzeManagers
             query = queryText;
             (this.rewritedQuery, this.ParametersList) = this.RewriteParameters(queryText);
             ParseQuery();
+            var scanResult = PgQuery.ScanResult.Parser.ParseFrom(PgQueryNativeLibWrapper.Scan(rewritedQuery).Tokens);
+            ScanTokens = new Dictionary<int, ScanToken>(scanResult.Tokens.Count);
+            foreach(var token in scanResult.Tokens)
+            {
+                ScanTokens.TryAdd(token.Start, token);
+            }
 
             switch (this.stmtType)
             {
@@ -178,13 +183,14 @@ namespace AnalyzeManagers
                 context.DBFunctionList = Functions;
                 context.DBFunctionDictionary = FunctionsDictionary;
                 context.DBTablesList = Tables;
+                context.ScanTokens = ScanTokens;
                 var walker = new GenericPgTreeWalker(context);
                 ContextList.Add(context);
 
                 PgTreeWalkerList!.Add(walker);
             }
 
-            analyzersTypes = new List<Type>();
+            analyzersTypes = [];
 
         }
 

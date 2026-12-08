@@ -1,4 +1,5 @@
-﻿using PgQuery;
+﻿using Google.Protobuf.WellKnownTypes;
+using PgQuery;
 using PgQueryAnalyzerLib.AnalyzeContext;
 using PgQueryAnalyzerLib.Models;
 using System;
@@ -16,6 +17,9 @@ namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
             ArgumentNullException.ThrowIfNull(commonTableExpr);
 
             var node = context.PgGenericNodes.Peek();
+
+            node.LocationStart = commonTableExpr.Location;
+            node.LocationEnd = context.ScanTokens.TryGetValue(node.LocationStart, out var value) ? value.End : node.LocationStart;
 
             context.PgTreeWalker.ProcessCommonTableExpr_DirectTraversal(node);
             VisitExpr(commonTableExpr.Ctequery, context);
