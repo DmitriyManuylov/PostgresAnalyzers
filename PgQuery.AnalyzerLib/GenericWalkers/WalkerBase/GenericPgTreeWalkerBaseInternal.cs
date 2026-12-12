@@ -122,9 +122,20 @@ namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
         {
         	this.ProcessAExpr_DirectTraversal(node);
         }
+
+        internal void ProcessAConst_DirectTraversalInternal(PgGenericNode node)
+        {
+            this.ProcessAConst_DirectTraversal(node);
+        }
+
         internal void ProcessTypeCast_DirectTraversalInternal(PgGenericNode node)
         {
         	this.ProcessTypeCast_DirectTraversal(node);
+        }
+
+        internal void ProcessTypeName_DirectTraversalInternal(PgGenericNode node)
+        {
+            this.ProcessTypeName_DirectTraversal(node);
         }
 
         internal void ProcessString_DirectTraversalInternal(PgGenericNode node)
@@ -350,10 +361,21 @@ namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
         	this.ProcessAExpr_ReverseTraversal(node);
         }
 
+        internal void ProcessAConst_ReverseTraversalInternal(PgGenericNode node)
+        {
+            this.ProcessAConst_ReverseTraversal(node);
+        }
+
         internal void ProcessTypeCast_ReverseTraversalInternal(PgGenericNode node)
         {
         	this.ProcessTypeCast_ReverseTraversal(node);
         }
+
+        internal void ProcessTypeName_ReverseTraversalInternal(PgGenericNode node)
+        {
+            this.ProcessTypeName_ReverseTraversal(node);
+        }
+
         internal void ProcessString_ReverseTraversalInternal(PgGenericNode node)
         {
         	this.ProcessString_ReverseTraversal(node);

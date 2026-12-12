@@ -13,11 +13,14 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 
 namespace Analyzers
 {
     public class ParametersTypeCastAnalyzer : GenericQuerySemanticAnalyzer
     {
+        Dictionary<Scope, List<System.Action>> beforeScopeLeaveActions = [];
+
         private static List<string> Operations = new List<string>()
         {
             "=",
@@ -36,7 +39,7 @@ namespace Analyzers
 
         protected override void ProcessDirectTraversal(PgGenericNode node)
         {
-
+            
         }
 
         protected override void ProcessReverseTraversal(PgGenericNode node)
@@ -44,141 +47,165 @@ namespace Analyzers
 
         }
 
-        protected override void ProcessParamRef_ReverseTraversal(PgGenericNode node)
+        protected override void BeforeLeaveScope()
         {
-            base.ProcessParamRef_ReverseTraversal(node);
-
-            var scope = CurrentScope as QueryScope;
-
-            var whereClause = Context.GetNearestNodeByType(node => new List<string>
-            {
-                nameof(SelectStmt.WhereClause),
-                nameof(SelectStmt.FromClause)
-            }
-            .Contains(node.SubOperation));
-
-            if (whereClause is null)
+            if (!beforeScopeLeaveActions.TryGetValue(CurrentScope, out var scopeLeaveActions))
             {
                 return;
             }
 
-            var paramRef = node.PgSqlNode.ParamRef;
-
-            var stackList = Context.PgGenericNodes.ToList();
-
-            PgGenericNode typeCastStmt = null;
-            string parameterName = Context.QueryParameters[paramRef.Number - 1];
-            TableModel comparableTable = null;
-
-            Node nodeToCompare = null;
-            ColumnRef columnRefToCompare = null;
-            string columnRefTable = null;
-            string columnRefName = null;
-
-
-            int depth = 0;
-            var currentNode = stackList[depth++];
-            var parentNode = stackList[depth];
-
-            while (depth < stackList.Count) 
+            foreach (System.Action action in scopeLeaveActions)
             {
-                nodeToCompare = null;
+                action();
+            }
 
-                switch (parentNode?.PgSqlNode.NodeCase)
+            beforeScopeLeaveActions.Remove(CurrentScope);
+            var node = Context.PgGenericNodes.Peek();
+        }
+
+        protected override void ProcessSelectStmt_DirectTraversal(PgGenericNode node)
+        {
+            base.ProcessSelectStmt_DirectTraversal(node);
+            beforeScopeLeaveActions.Add(CurrentScope, []);
+        }
+
+        protected override void ProcessSelectStmt_ReverseTraversal(PgGenericNode node)
+        {
+            base.ProcessSelectStmt_ReverseTraversal(node);
+        }
+
+        protected override void ProcessParamRef_ReverseTraversal(PgGenericNode node)
+        {
+            var whereClause = Context.GetNearestNodeByType(node => new List<string>
                 {
-                    case Node.NodeOneofCase.TypeCast:
-                        typeCastStmt = parentNode;
-                        break;
-                    case Node.NodeOneofCase.AExpr:
-                        A_Expr expr = parentNode.PgSqlNode.AExpr;
-                        var lexpr = expr.Lexpr;
-                        var rexpr = expr.Rexpr;
-                        string opname = expr.Name.First().String.Sval;
+                    nameof(SelectStmt.WhereClause),
+                    nameof(SelectStmt.FromClause)
+                }
+            .Contains(node.SubOperation));
 
-                        nodeToCompare = expr.Rexpr == currentNode.PgSqlNode ? expr.Lexpr : expr.Rexpr;
-                        columnRefToCompare = nodeToCompare.NodeCase == Node.NodeOneofCase.ColumnRef ? nodeToCompare.ColumnRef : null;
+            var scopeLeaveActions = beforeScopeLeaveActions[CurrentScope];
+            scopeLeaveActions.Add(() =>
+            {
+                var scope = CurrentScope as QueryScope;
 
-                        break;
-                    case Node.NodeOneofCase.SubLink:
-                        SubLink subLink = parentNode.PgSqlNode.SubLink;
-
-                        nodeToCompare = subLink.Subselect == currentNode.PgSqlNode ? subLink.Testexpr : null;
-                        columnRefToCompare = nodeToCompare?.NodeCase == Node.NodeOneofCase.ColumnRef ? nodeToCompare.ColumnRef : null;
-
-                        break;
-
-                    default:
-                        break;
+                if (whereClause is null)
+                {
+                    return;
                 }
 
-                if (++depth >= stackList.Count)
+                var paramRef = node.PgSqlNode.ParamRef;
+
+                PgGenericNode typeCastStmt = null;
+                string parameterName = Context.QueryParameters[paramRef.Number - 1];
+                TableModel comparableTable = null;
+
+                Node nodeToCompare = null;
+                ColumnRef columnRefToCompare = null;
+                string columnRefTable = null;
+                string columnRefName = null;
+
+
+                int depth = 0;
+                var currentNode = node;
+                var parentNode = node.Parent;
+
+                while (parentNode is not null)
                 {
+                    nodeToCompare = null;
+
+                    switch (parentNode?.PgSqlNode.NodeCase)
+                    {
+                        case Node.NodeOneofCase.TypeCast:
+                            typeCastStmt = parentNode;
+                            break;
+                        case Node.NodeOneofCase.AExpr:
+                            A_Expr expr = parentNode.PgSqlNode.AExpr;
+                            var lexpr = expr.Lexpr;
+                            var rexpr = expr.Rexpr;
+                            string opname = expr.Name.First().String.Sval;
+
+                            nodeToCompare = expr.Rexpr == currentNode.PgSqlNode ? expr.Lexpr : expr.Rexpr;
+                            columnRefToCompare = nodeToCompare.NodeCase == Node.NodeOneofCase.ColumnRef ? nodeToCompare.ColumnRef : null;
+
+                            break;
+                        case Node.NodeOneofCase.SubLink:
+                            SubLink subLink = parentNode.PgSqlNode.SubLink;
+
+                            nodeToCompare = subLink.Subselect == currentNode.PgSqlNode ? subLink.Testexpr : null;
+                            columnRefToCompare = nodeToCompare?.NodeCase == Node.NodeOneofCase.ColumnRef ? nodeToCompare.ColumnRef : null;
+
+                            break;
+
+                        default:
+                            break;
+                    }
+
+                    currentNode = parentNode;
+                    parentNode = parentNode.Parent;
+
+                    if (columnRefToCompare is null)
+                        continue;
+
+                    var columnRef = columnRefToCompare;
+                    var refNameList = columnRef.Fields.Select(field => field.String.Sval).ToList();
+
+                    switch (refNameList.Count)
+                    {
+                        case 2:
+                            columnRefName = refNameList[1];
+                            comparableTable = base.SearchTableInScopeStack(refNameList[0], columnRefName);
+                            break;
+                        case 1:
+                            columnRefName = refNameList[0];
+                            comparableTable = base.SearchTableInScopeStack(null, columnRefName);
+                            break;
+                    }
+
                     break;
                 }
 
-                currentNode = parentNode;
-                parentNode = stackList[depth];
-
-                if (columnRefToCompare is null)
-                    continue;
-
-                var columnRef = columnRefToCompare;
-                var refNameList = columnRef.Fields.Select(field => field.String.Sval).ToList();
-
-                switch (refNameList.Count)
+                if (comparableTable is null)
                 {
-                    case 2:
-                        columnRefName = refNameList[1];
-                        comparableTable = base.SearchTableInScopeStack(refNameList[0], columnRefName);
-                        break;
-                    case 1:
-                        columnRefName = refNameList[0];
-                        comparableTable = base.SearchTableInScopeStack(null, columnRefName);
-                        break;
+                    return;
                 }
 
-                break;
-            }
+                var indices = comparableTable?.Indices.Where(index => index.Columns.Any(col => col.ColumnName == columnRefName));
+                var column = comparableTable.Columns.FirstOrDefault(col => col.ColumnName == columnRefName);
 
-            if (comparableTable is null)
-            {
-                return;
-            }
-
-            var indices = comparableTable?.Indices.Where(index => index.Columns.Any(col => col.ColumnName == columnRefName));
-            var column = comparableTable.Columns.FirstOrDefault(col => col.ColumnName == columnRefName);
-            
-            var parameterTypeCastAnalyzeModel = new ParameterTypeCastAnalyzeModel
-            {
-                ParameterName = parameterName,
-                ComparableDBColumn = new PgQuery.AnalyzerLib.GenericWalkers.Models.SemanticAnalyzer.Results.ComparableDBColumn
+                var parameterTypeCastAnalyzeModel = new ParameterTypeCastAnalyzeModel
                 {
-                    SchemaName = comparableTable.DBSchemaModel.Name,
-                    TableName = comparableTable.Name,
-                    ColumnName = column.ColumnName,
-                    ColumnType = column.TypeName,
-                    TypeMod = column.TypeMode,
-                    HasIndex = indices.Any(),
-                },
-            };
+                    ParameterName = parameterName,
+                    ComparableDBColumn = new PgQuery.AnalyzerLib.GenericWalkers.Models.SemanticAnalyzer.Results.ComparableDBColumn
+                    {
+                        SchemaName = comparableTable.DBSchemaModel.Name,
+                        TableName = comparableTable.Name,
+                        ColumnName = column.ColumnName,
+                        ColumnType = column.TypeName,
+                        TypeMod = column.TypeMode,
+                        HasIndex = indices.Any(),
+                    },
+                };
 
-            if (typeCastStmt != null)
-            {
-                parameterTypeCastAnalyzeModel.HasCast = true;
-                parameterTypeCastAnalyzeModel.TypeCastName = typeCastStmt.PgSqlNode.TypeCast.TypeName.Names.LastOrDefault()?.String.Sval;
-                parameterTypeCastAnalyzeModel.TypeCastMod = typeCastStmt.PgSqlNode.TypeCast.TypeName.Typmods.FirstOrDefault()?.AConst?.Ival.Ival.ToString();
-                parameterTypeCastAnalyzeModel.IsArray = typeCastStmt.PgSqlNode.TypeCast.TypeName.ArrayBounds.Any();
-                parameterTypeCastAnalyzeModel.LocationStart = typeCastStmt.LocationStart;
-                parameterTypeCastAnalyzeModel.LocationEnd = typeCastStmt.LocationEnd;
-            }
-            else
-            {
-                parameterTypeCastAnalyzeModel.LocationStart = node.LocationStart;
-                parameterTypeCastAnalyzeModel.LocationEnd = node.LocationEnd;
-                parameterTypeCastAnalyzeModel.HasCast = false;
-            }
+                if (typeCastStmt != null)
+                {
+                    parameterTypeCastAnalyzeModel.HasCast = true;
+                    parameterTypeCastAnalyzeModel.TypeCastName = typeCastStmt.PgSqlNode.TypeCast.TypeName.Names.LastOrDefault()?.String.Sval;
+                    parameterTypeCastAnalyzeModel.TypeCastMod = typeCastStmt.PgSqlNode.TypeCast.TypeName.Typmods.FirstOrDefault()?.AConst?.Ival.Ival.ToString();
+                    parameterTypeCastAnalyzeModel.IsArray = typeCastStmt.PgSqlNode.TypeCast.TypeName.ArrayBounds.Any();
+                    parameterTypeCastAnalyzeModel.LocationStart = typeCastStmt.LocationStart;
+                    parameterTypeCastAnalyzeModel.LocationEnd = typeCastStmt.LocationEnd;
+                }
+                else
+                {
+                    parameterTypeCastAnalyzeModel.LocationStart = node.LocationStart;
+                    parameterTypeCastAnalyzeModel.LocationEnd = node.LocationEnd;
+                    parameterTypeCastAnalyzeModel.HasCast = false;
+                }
 
-            analyzeModels.Add(parameterTypeCastAnalyzeModel);
+                analyzeModels.Add(parameterTypeCastAnalyzeModel);
+            });
+
+            base.ProcessParamRef_ReverseTraversal(node);
         }
 
         protected override void ProcessAExpr_DirectTraversal(PgGenericNode node)

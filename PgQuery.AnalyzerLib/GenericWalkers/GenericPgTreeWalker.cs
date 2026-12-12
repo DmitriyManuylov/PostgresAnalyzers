@@ -462,10 +462,6 @@ namespace PgQueryAnalyzerLib.GenericWalkers
             }
         }
 
-        internal void fed()
-        {
-
-        }
 
         protected override void ProcessUpdateStmt_ReverseTraversal(PgGenericNode node)
         {
@@ -632,6 +628,14 @@ namespace PgQueryAnalyzerLib.GenericWalkers
             foreach (var item in PgTreeWalkerList)
             {
                 item.ProcessTypeCast_DirectTraversalInternal(node);
+            }
+        }
+
+        protected override void ProcessTypeName_ReverseTraversal(PgGenericNode node)
+        {
+            foreach (var item in PgTreeWalkerList)
+            {
+                item.ProcessTypeName_ReverseTraversalInternal(node);
             }
         }
 

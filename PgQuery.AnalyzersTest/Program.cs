@@ -232,32 +232,31 @@ left join lateral (
     where visit.mdoc_id = mdoc.id) on true
 where
     pr.id = :presc::char(36)
-    and pr.pt_id = any (cast(:pt_id as char(36)[]))
+    and pr.pt_id = any (cast(:pt_id as char(36)[])) 
     and pr.visit = cast(:visit as char(36))
 ";
 
         const string select = @"
 select
-    pr.id,
-    pr.presctype_id,
+    presc.id,
+    presc.presctype_id,
     mdoc.num,
     pt.name,
     :visit
 from mir.mdoc mdoc
-inner join mir.get_prescs pr on true
---inner join mir.get_presctype pt on true
 left join mir.presc presc on presc.mdoc_id = mdoc.id
+inner join mir.presctype pt on pt.oid = presc.presctype_id
 left join lateral (
     select visit.id, visit.cr_dt 
     from mir.visit visit
     where visit.mdoc_id = mdoc.id
-    and visit.people = :people) on true
+    and visit.beginv = :beginv) sub on true
 where
-    pr.id = :presc::char(36)
-    and pr.pt_id = any (cast(:pt_id as char(36)[]))
+    presc.id = :presc::char(36)
+    and presc.presctype_id = any (cast(:pt_id as char(36)[]))
     and mdoc.id = any(:mdoc_id::char(36)[])
-    and pr.visit = cast(:visit as char(36))
-    and pr.mdoc_id = :mdoc_id
+    and presc.visit_id = cast(:visit as char(36))
+    and presc.mdoc_id = :mdoc_id
 ";
 
         const string insertStmt3 = @"
@@ -455,15 +454,35 @@ from pp
 ";
 
         const string upd2 = @"
-update mir.card_shelving
-      set number = :number
-    where oid = :oid
-returning number";
+select 
+cs.name
+from mir.card_shelving cs
+where oid = :oid::char(36)";
+
+        const string ctetest = @"
+with tt as (
+select presc.presctype_id
+from mir.presc presc
+where
+    presc.id = :presc)
+select
+    *
+from mir.presctype pt
+inner join tt t_alias on t_alias.presctype_id = pt.oid
+where
+    pt.synonim = :synonym
+";
 
         static void Main(string[] args)
         {
-            TestDMLAnalyzer();
-            AnalyzeParametersCast(upd2);
+            ParseQueries();
+            var p = PgQueryNativeLibWrapper.Parse(upd2);
+            var res = PgQueryNativeLibWrapper.Scan(@upd2);
+
+            var tokens = PgQuery.ScanResult.Parser.ParseFrom(res.Tokens);
+    
+            //TestDMLAnalyzer();
+            AnalyzeParametersCast(ctetest);
             //ParseQueries();
             //AnalyzeDMLOperations(dfs);
             //ParseQueries();

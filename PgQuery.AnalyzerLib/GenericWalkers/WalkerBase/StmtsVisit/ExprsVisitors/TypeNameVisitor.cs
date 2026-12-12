@@ -18,7 +18,7 @@ namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
 
             var node = context.PgGenericNodes.Peek();
 
-            context.PgTreeWalker.ProcessTypeCast_DirectTraversal(node);
+            context.PgTreeWalker.ProcessTypeName_DirectTraversal(node);
 
             foreach (var typename in typeName.Names)
                 VisitExpr(typename, context);
@@ -26,7 +26,7 @@ namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
             foreach (var typemod in typeName.Typmods)
                 VisitExpr(typemod, context);
 
-            context.PgTreeWalker.ProcessTypeCast_ReverseTraversal(node);
+            context.PgTreeWalker.ProcessTypeName_ReverseTraversal(node);
         }
     }
 }

@@ -36,11 +36,47 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
 
         }
 
+        protected virtual void BeforeLeaveScope()
+        {
+
+        }
+
         protected override void ProcessSelectStmt_DirectTraversal(PgGenericNode node)
         {
             var scope = new QueryScope(node);
 
             ScopeStack.Push(scope);
+
+            var parentScope = ScopeStack.Count > 1 ? ScopeStack.ToList()[1] as QueryScope : null;
+
+            var selectStmt = node.PgSqlNode.SelectStmt;
+
+            //if (selectStmt.WithClause is not null)
+            //{
+            //    foreach (var cte in selectStmt.WithClause.Ctes)
+            //    {
+            //        ProcessCTEDirect(cte.CommonTableExpr);
+            //    }
+            //}
+
+            //if (selectStmt.FromClause is not null)
+            //{
+            //    foreach (var from in selectStmt.FromClause)
+            //    {
+            //        switch (from.NodeCase)
+            //        {
+            //            case Node.NodeOneofCase.RangeVar:
+            //                ProcessRangeVarReverse(from.RangeVar);
+            //                break;
+
+            //            case Node.NodeOneofCase.JoinExpr:
+            //                ProcessJoinExpr(from.JoinExpr);
+            //                break;
+            //            default:
+            //                continue;
+            //        }
+            //    }
+            //}
 
             base.ProcessSelectStmt_DirectTraversal(node);
         }
@@ -48,35 +84,17 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
         protected override void ProcessSelectStmt_ReverseTraversal(PgGenericNode node)
         {
             var scope = ScopeStack.Pop() as QueryScope;
-            var parentScope = ScopeStack.Peek() as QueryScope;
-
+            var parentScope = ScopeStack.TryPeek(out var value) ? value as QueryScope : null;
+            ScopeStack.Push(scope);
             var selectStmt = node.PgSqlNode.SelectStmt;
 
-            if (selectStmt.WithClause is not null)
+            if (parentScope is null)
             {
-                foreach (var cte in selectStmt.WithClause.Ctes)
-                {
-                    ProcessCTE(cte.CommonTableExpr);
-                }
-            }
+                BeforeLeaveScope();
+                ScopeStack.Pop();
+                base.ProcessSelectStmt_ReverseTraversal(node);
 
-            if (selectStmt.FromClause is not null)
-            {
-                foreach (var from in selectStmt.FromClause)
-                {
-                    switch (from.NodeCase)
-                    {
-                        case Node.NodeOneofCase.RangeVar:
-                            ProcessRangeVar(from.RangeVar);
-                            break;
-
-                        case Node.NodeOneofCase.JoinExpr:
-                            ProcessJoinExpr(from.JoinExpr);
-                            break;
-                        default:
-                            continue;
-                    }
-                }
+                return;
             }
 
             var table = new TableModel
@@ -116,7 +134,7 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
                             case Node.NodeOneofCase.String:
                                 table.Columns.Add(new Services.Models.DbModels.ColumnModel()
                                 {
-                                    ColumnName = resTarget.Name ?? colref.Fields[1].String.Sval
+                                    ColumnName = !string.IsNullOrWhiteSpace(resTarget.Name) ? resTarget.Name : colref.Fields[1].String.Sval
                                 });
                                 break;
                         }
@@ -132,13 +150,25 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
                 }
             }
 
-            parentScope?.SubqueryTables.Add(new SubqueryModel
+            switch (node.Parent.PgSqlNode.NodeCase)
             {
-                Alias = null,
-                SubqueryNode = node.PgSqlNode,
-                ParentNode = node.Parent.PgSqlNode,
-                Table = table,
-            });
+                case Node.NodeOneofCase.RangeSubselect:
+                    var subquery = parentScope.SubqueryTables.FirstOrDefault(item => item.SubqueryNode == node.PgSqlNode);
+                    table.Name = subquery.Table?.Name;
+                    subquery.Table = table;
+                    break;
+                case Node.NodeOneofCase.CommonTableExpr:
+                    var cte = parentScope.CTEList.FirstOrDefault(item => item.CTEQuery == node.PgSqlNode);
+                    table.Name = cte.CTEName;
+                    cte.Table = table;
+                    break;
+                default:
+                    throw new Exception();
+            }
+
+            BeforeLeaveScope();
+
+            ScopeStack.Pop();
 
             base.ProcessSelectStmt_ReverseTraversal(node);
         }
@@ -153,11 +183,12 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
 
             var updateStmt = node.PgSqlNode.UpdateStmt;
 
-            ProcessRangeVar(updateStmt.Relation);
+            ProcessRangeVarReverse(updateStmt.Relation);
         }
 
         protected override void ProcessUpdateStmt_ReverseTraversal(PgGenericNode node)
         {
+            BeforeLeaveScope();
             var scope = ScopeStack.Pop() as QueryScope;
 
             base.ProcessUpdateStmt_ReverseTraversal(node);
@@ -172,36 +203,147 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
 
             var deleteStmt = node.PgSqlNode.DeleteStmt;
 
-            ProcessRangeVar(deleteStmt.Relation);
+            ProcessRangeVarReverse(deleteStmt.Relation);
         }
 
         protected override void ProcessDeleteStmt_ReverseTraversal(PgGenericNode node)
         {
+            BeforeLeaveScope();
             var scope = ScopeStack.Pop() as QueryScope;
 
             base.ProcessDeleteStmt_ReverseTraversal(node);
         }
 
+        protected override void ProcessRangeVar_DirectTraversal(PgGenericNode node)
+        {
+            base.ProcessRangeVar_DirectTraversal(node);
+
+            var rangeVar = node.PgSqlNode.RangeVar;
+
+            var currentScope = this.CurrentScope as QueryScope;
+
+        }
+
+        protected override void ProcessRangeVar_ReverseTraversal(PgGenericNode node)
+        {
+            var rangeVar = node.PgSqlNode.RangeVar;
+
+            var currentScope = this.CurrentScope as QueryScope;
+
+            TableModel tableModel;
+
+            try
+            {
+                tableModel = Context.GetDBTableModel(rangeVar.Schemaname, rangeVar.Relname)
+                    ?? currentScope.SubqueryTables.FirstOrDefault(item => item.Table.Name == rangeVar.Relname)?.Table
+                    ?? currentScope.CTEList.FirstOrDefault(item => item.CTEName ==  rangeVar.Relname)?.Table
+                    ?? throw new Exception();
+
+                var item = (rangeVar.Alias?.Aliasname, tableModel);
+
+                currentScope.ScopeTablesList.Add(item);
+            }
+            catch
+            {
+                throw;
+            }
+
+            base.ProcessRangeVar_ReverseTraversal(node);
+        }
+
+        protected override void ProcessRangeFunction_DirectTraversal(PgGenericNode node)
+        {
+            var rangeFunction = node.PgSqlNode.RangeFunction;
+            var currentScope = ScopeStack.Peek() as QueryScope;
+
+            //currentScope.SubqueryTables.Add(new SubqueryModel
+            //{
+            //    Alias = funcCall.Al
+            //    Table = new TableModel
+            //    {
+            //        Name = rangeFunction.Functions.Count > 1 ? rangeFunction.Functions[1]..Funcname[1].String.Sval : funcCall.Funcname[0].String.Sval
+            //    },
+            //    SubqueryNode = cte.Ctequery
+            //});
+
+            base.ProcessRangeFunction_DirectTraversal(node);
+        }
+
+        protected override void ProcessRangeFunction_ReverseTraversal(PgGenericNode node)
+        {
+            base.ProcessRangeFunction_ReverseTraversal(node);
+        }
+
         protected override void ProcessFuncCall_DirectTraversal(PgGenericNode node)
         {
-            base.ProcessFuncCall_DirectTraversal(node);
+            var funcCall = node.PgSqlNode.FuncCall;
+            var currentScope = ScopeStack.Peek() as QueryScope;
 
-            //var scope = new QueryScope(node);
-            //ScopeStack.Push(scope);
+            base.ProcessFuncCall_DirectTraversal(node);
         }
 
         protected override void ProcessFuncCall_ReverseTraversal(PgGenericNode node)
         {
-            //var scope = ScopeStack.Pop();
+            var scope = ScopeStack.Peek() as QueryScope;
 
             base.ProcessFuncCall_ReverseTraversal(node);
         }
 
+
+        protected override void ProcessCommonTableExpr_DirectTraversal(PgGenericNode node)
+        {
+            var cte = node.PgSqlNode.CommonTableExpr;
+            var currentScope = ScopeStack.Peek() as QueryScope;
+
+            currentScope.CTEList.Add(new CTEModel
+            {
+                CTEName = cte.Ctename,
+                Table = new TableModel
+                {
+                    Name = cte.Ctename,
+                },
+                CTEQuery = cte.Ctequery,
+            });
+
+            base.ProcessCommonTableExpr_DirectTraversal(node);
+        }
+
+        protected override void ProcessCommonTableExpr_ReverseTraversal(PgGenericNode node)
+        {
+            var scope = ScopeStack.Peek() as QueryScope;
+
+            var cte = node.PgSqlNode.CommonTableExpr;
+            
+            //var cteQuery = scope.CTEList.FirstOrDefault(item => item.CTEQuery == cte.Ctequery);
+            //var table = cteQuery.Table;
+            //scope.ScopeTablesList.Add()
+
+            base.ProcessCommonTableExpr_ReverseTraversal(node);
+        }
+
+        protected override void ProcessRangeSubselect_DirectTraversal(PgGenericNode node)
+        {
+            var subselect = node.PgSqlNode.RangeSubselect;
+            var currentScope = ScopeStack.Peek() as QueryScope;
+
+            currentScope.SubqueryTables.Add(new SubqueryModel
+            {
+                Alias = subselect.Alias.Aliasname,
+                SubqueryNode = subselect.Subquery,
+            });
+
+            base.ProcessRangeSubselect_DirectTraversal(node);
+        }
+
         protected override void ProcessRangeSubselect_ReverseTraversal(PgGenericNode node)
         {
-            var parentScope = this.ScopeStack.ToList()[this.ScopeStack.Count - 2];
+            var scope = ScopeStack.Peek() as QueryScope;
 
-            var expr = node.PgSqlNode.RangeSubselect;
+            var rangeSubselect = node.PgSqlNode.RangeSubselect;
+
+            var subquery = scope.SubqueryTables.FirstOrDefault(item => item.SubqueryNode == rangeSubselect.Subquery);
+            var table = subquery.Table;
+            scope.ScopeTablesList.Add((rangeSubselect.Alias.Aliasname, table));
 
             base.ProcessRangeSubselect_ReverseTraversal(node);
         }
@@ -236,7 +378,7 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
             return result;
         }
 
-        private void ProcessCTE(CommonTableExpr cte)
+        private void ProcessCTEDirect(CommonTableExpr cte)
         {
             var currentScope = this.CurrentScope as QueryScope;
 
@@ -264,13 +406,13 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
                     ProcessJoinExpr(larg.JoinExpr);
                     break;
                 case Node.NodeOneofCase.RangeVar:
-                    ProcessRangeVar(larg.RangeVar);
+                    ProcessRangeVarReverse(larg.RangeVar);
                     break;
                 case Node.NodeOneofCase.RangeSubselect:
-                    ProcessRangeSubselect(larg.RangeSubselect);
+                    ProcessRangeSubselectDirect(larg.RangeSubselect);
                     break;
                 case Node.NodeOneofCase.RangeFunction:
-                    ProcessRangeFunction(larg.RangeFunction);
+                    ProcessRangeFunctionDirect(larg.RangeFunction);
                     break;
             }
 
@@ -280,18 +422,40 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
                     ProcessJoinExpr(rarg.JoinExpr);
                     break;
                 case Node.NodeOneofCase.RangeVar:
-                    ProcessRangeVar(rarg.RangeVar);
+                    ProcessRangeVarReverse(rarg.RangeVar);
                     break;
                 case Node.NodeOneofCase.RangeSubselect:
-                    ProcessRangeSubselect(rarg.RangeSubselect);
+                    ProcessRangeSubselectDirect(rarg.RangeSubselect);
                     break;
                 case Node.NodeOneofCase.RangeFunction:
-                    ProcessRangeFunction(rarg.RangeFunction);
+                    ProcessRangeFunctionDirect(rarg.RangeFunction);
                     break;
             }
         }
 
-        private void ProcessRangeVar(RangeVar rangeVar)
+        private void ProcessRangeVarDirect(RangeVar rangeVar)
+        {
+            var currentScope = this.CurrentScope as QueryScope;
+
+            TableModel tableModel;
+
+            try
+            {
+                tableModel = Context.GetDBTableModel(rangeVar.Schemaname, rangeVar.Relname)
+                    ?? currentScope.SubqueryTables.FirstOrDefault(item => item.Table.Name == rangeVar.Relname)?.Table
+                    ?? throw new Exception();
+
+                var item = (rangeVar.Alias?.Aliasname, tableModel);
+
+                currentScope.ScopeTablesList.Add(item);
+            }
+            catch
+            {
+                throw;
+            }
+        }
+
+        private void ProcessRangeVarReverse(RangeVar rangeVar)
         {
             var currentScope = this.CurrentScope as QueryScope;
 
@@ -313,9 +477,42 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
             }
         }
 
-        private void ProcessRangeSubselect(RangeSubselect rangeSubselect)
+        private void ProcessRangeSubselectDirect(RangeSubselect rangeSubselect)
         {
             var currentScope = this.CurrentScope as QueryScope;
+
+            if (string.IsNullOrWhiteSpace(rangeSubselect?.Alias.Aliasname))
+                throw new Exception();
+
+            try
+            {
+                SubqueryModel subqueryModel = new SubqueryModel()
+                {
+                    Alias = rangeSubselect.Alias.Aliasname,
+                    Table = new TableModel
+                    {
+                        Name = rangeSubselect.Alias.Aliasname,
+                    }
+                };
+
+                currentScope.SubqueryTables.Add(subqueryModel);
+
+                var item = (rangeSubselect.Alias?.Aliasname, subqueryModel.Table);
+
+                currentScope.ScopeTablesList.Add(item);
+            }
+            catch
+            {
+                throw;
+            }
+        }
+
+        private void ProcessRangeSubselectReverse(RangeSubselect rangeSubselect)
+        {
+            var currentScope = this.CurrentScope as QueryScope;
+
+            if (string.IsNullOrWhiteSpace(rangeSubselect?.Alias.Aliasname))
+                throw new Exception();
 
             try
             {
@@ -329,11 +526,11 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
             }
             catch
             {
-
+                throw;
             }
         }
 
-        private void ProcessRangeFunction(RangeFunction rangeFunction)
+        private void ProcessRangeFunctionDirect(RangeFunction rangeFunction)
         {
             var currentScope = this.CurrentScope as QueryScope;
 
@@ -364,9 +561,15 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
 
                 var function = Context.DBFunctionList.FirstOrDefault(item => item.NspName == funcNsp && item.FuncName == funcName);
 
+                tableModel = new TableModel
+                {
+                    Name = rangeFunction.Alias.Aliasname
+                };
+
                 SubqueryModel subqueryModel = new SubqueryModel
                 {
                     Alias = rangeFunction.Alias.Aliasname,
+                    Table = tableModel,
                     SubqueryNode = currentNode.PgSqlNode
                 };
 

@@ -131,7 +131,18 @@ namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
         {
 
         }
+
+        protected virtual void ProcessAConst_DirectTraversal(PgGenericNode node)
+        {
+
+        }
+
         protected virtual void ProcessTypeCast_DirectTraversal(PgGenericNode node)
+        {
+
+        }
+
+        protected virtual void ProcessTypeName_DirectTraversal(PgGenericNode node)
         {
 
         }
@@ -356,7 +367,17 @@ namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
 
         }
 
+        protected virtual void ProcessAConst_ReverseTraversal(PgGenericNode node)
+        {
+
+        }
+
         protected virtual void ProcessTypeCast_ReverseTraversal(PgGenericNode node)
+        {
+
+        }
+
+        protected virtual void ProcessTypeName_ReverseTraversal(PgGenericNode node)
         {
 
         }

@@ -18,6 +18,26 @@ namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
 
             context.PgTreeWalker.ProcessSelectStmt_DirectTraversal(node);
 
+            if (selectStmt.WithClause != null)
+            {
+                node.SubOperation = nameof(SelectStmt.WithClause);
+
+                foreach (var cte in selectStmt.WithClause.Ctes)
+                {
+                    VisitExpr(cte, context);
+                }
+            }
+
+            if (selectStmt.FromClause != null)
+            {
+                node.SubOperation = nameof(SelectStmt.FromClause);
+
+                foreach (var fromItem in selectStmt.FromClause)
+                {
+                    VisitExpr(fromItem, context);
+                }
+            }
+
             if (selectStmt.TargetList != null)
             {
                 node.SubOperation = nameof(SelectStmt.TargetList);
@@ -35,26 +55,6 @@ namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
                 foreach (var value in selectStmt.ValuesLists)
                 {
                     VisitExpr(value, context);
-                }
-            }
-
-            if (selectStmt.FromClause != null)
-            {
-                node.SubOperation = nameof(SelectStmt.FromClause);
-
-                foreach (var fromItem in selectStmt.FromClause)
-                {
-                    VisitExpr(fromItem, context);
-                }
-            }
-
-            if (selectStmt.WithClause != null)
-            {
-                node.SubOperation = nameof(SelectStmt.WithClause);
-
-                foreach (var cte in selectStmt.WithClause.Ctes)
-                {
-                    VisitExpr(cte, context);
                 }
             }
 

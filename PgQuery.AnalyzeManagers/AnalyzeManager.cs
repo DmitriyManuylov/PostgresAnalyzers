@@ -14,6 +14,7 @@ using PgQueryAnalyzerLib.Services;
 using PgQueryAnalyzerLib.Services.Models.DbModels.PlainModels;
 using System.Configuration;
 using System.Net.NetworkInformation;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
@@ -33,15 +34,20 @@ namespace AnalyzeManagers
         string parsedStmtJson;
         private PgQuery.ParseResult parsedPgSqlExprs;
         private List<PLpgSQL_stmt> parsedPlPgSqlStmts;
-        private List<string> ParametersList;
+        private List<string> parametersList;
+        
         private string stmtType;
         
-        private Dictionary<int, ScanToken> ScanTokens;
+        public Dictionary<int, ScanToken> ScanTokens;
 
         public bool IsResultSet { get; private set; } = false;
 
         private string query;
         private string rewritedQuery;
+
+        public string Query => query;
+        public string RewritedQuery => rewritedQuery;
+        public IReadOnlyCollection<string> ParametersList => parametersList.AsReadOnly();
 
         static AnalyzeManager()
         {
@@ -155,7 +161,16 @@ namespace AnalyzeManagers
         public AnalyzeManager(string queryText)
         {
             query = queryText;
-            (this.rewritedQuery, this.ParametersList) = this.RewriteParameters(queryText);
+            (this.rewritedQuery, this.parametersList) = this.RewriteParameters(queryText);
+
+            var splittedQuery = PgQueryNativeLibWrapper.SplitWithParser(rewritedQuery);
+            List<string> queries = [];
+            byte[] queryBytes = Encoding.UTF8.GetBytes(rewritedQuery);
+            foreach (var item in splittedQuery.Statements)
+            {
+
+                queries.Add(Encoding.UTF8.GetString([.. queryBytes.Skip(item.ByteLocation).Take(item.ByteLength)]));
+            }
             ParseQuery();
             var scanResult = PgQuery.ScanResult.Parser.ParseFrom(PgQueryNativeLibWrapper.Scan(rewritedQuery).Tokens);
             ScanTokens = new Dictionary<int, ScanToken>(scanResult.Tokens.Count);
@@ -179,7 +194,7 @@ namespace AnalyzeManagers
 
             for (int i = 0; i < ContextList!.Capacity; i++)
             {
-                var context = new StmtsProcessingContext(this.ParametersList);
+                var context = new StmtsProcessingContext(this.parametersList);
                 context.DBFunctionList = Functions;
                 context.DBFunctionDictionary = FunctionsDictionary;
                 context.DBTablesList = Tables;

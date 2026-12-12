@@ -97,6 +97,7 @@ namespace PgQueryAnalyzerLib.AnalyzeContext
         public PgGenericNode ProcessReverseTraversal(PgGenericNode node)
         {
             PgTreeWalker.ProcessReverseTraversalInternal(node);
+
             PgGenericNodes.Pop();
             var parent = PgGenericNodes.TryPeek(out var result) ? result : null;
 

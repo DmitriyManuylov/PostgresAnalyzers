@@ -14,7 +14,6 @@ namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
     {
         private void VisitTypeCast(TypeCast typeCast, StmtsProcessingContext context)
         {
-
             ArgumentNullException.ThrowIfNull(typeCast);
 
             var node = context.PgGenericNodes.Peek();

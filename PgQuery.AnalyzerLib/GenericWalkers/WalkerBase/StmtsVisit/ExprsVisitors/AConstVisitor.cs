@@ -22,9 +22,9 @@ namespace PgQuery.AnalyzerLib.GenericWalkers.WalkerBase
             node.LocationStart = aConst.Location;
             node.LocationEnd = context.ScanTokens.TryGetValue(node.LocationStart, out var value) ? value.End : node.LocationStart;
 
-            context.PgTreeWalker.ProcessAExpr_DirectTraversal(node);
+            context.PgTreeWalker.ProcessAConst_DirectTraversal(node);
 
-            context.PgTreeWalker.ProcessAExpr_ReverseTraversal(node);
+            context.PgTreeWalker.ProcessAConst_ReverseTraversal(node);
         }
     }
 }
