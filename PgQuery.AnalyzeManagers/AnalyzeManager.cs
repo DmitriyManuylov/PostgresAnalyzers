@@ -383,9 +383,9 @@ namespace AnalyzeManagers
                     TypeMode = item.TypeMode,
                 }).DistinctBy(distinctItem => distinctItem.ColumnName).ToList();
 
-                var tableIndices = indexPlainModels.Where(index => index.SchemaName == table.DBSchemaModel.Name && index.TableName == table.Name);
+                var tableIndices = indexPlainModels.Where(index => index.SchemaName == table.DBSchemaModel.Name && index.TableName == table.Name) ?? [];
 
-                table.Indices = tableIndices
+                table.Indices = [.. tableIndices
                 .GroupBy(group => group.IndexName)
                 .Select(item =>
                 {
@@ -405,7 +405,7 @@ namespace AnalyzeManagers
                     };
 
                     return index;
-                }).ToList();
+                })];
 
                 table.Columns.ForEach(col =>
                     col.ColumnIndices =

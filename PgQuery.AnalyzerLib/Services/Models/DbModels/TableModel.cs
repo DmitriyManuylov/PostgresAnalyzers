@@ -32,7 +32,7 @@ namespace DataChangeAnalyzer.Models.DBModels
         public List<DBTriggerPlainModel> TableTriggers { get; set; }
         public DBSchemaModel DBSchemaModel { get; set; }
         public List<ColumnModel> Columns { get; set; }
-        public List<IndexModel> Indices { get; set; }
+        public List<IndexModel> Indices { get; set; } = [];
         public override bool Equals(object? obj)
         {
             if (obj is not TableModel o)
