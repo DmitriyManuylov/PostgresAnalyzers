@@ -2,6 +2,7 @@
 using DataChangeAnalyzer.Models.DBModels;
 using PgQuery.AnalyzerLib.GenericWalkers.Models.SemanticAnalyzer;
 using PgQuery.AnalyzerLib.GenericWalkers.WalkerBase;
+using PgQuery.AnalyzerLib.Services.Models.DbModels;
 using PgQueryAnalyzerLib.AnalyzeContext;
 using PgQueryAnalyzerLib.Models;
 using System;
@@ -88,7 +89,7 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
             ScopeStack.Push(scope);
             var selectStmt = node.PgSqlNode.SelectStmt;
 
-            if (parentScope is null)
+            if (parentScope is null || node.Parent is null || node.Parent.PgNodeDialectType == PgNodeDialectType.PlPgSql)
             {
                 BeforeLeaveScope();
                 ScopeStack.Pop();
@@ -115,33 +116,60 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
                     case Node.NodeOneofCase.ColumnRef:
                         var colref = resTarget.Val.ColumnRef;
 
-                        var firstSegment = colref.Fields.First();
-                        if (firstSegment.NodeCase == Node.NodeOneofCase.AStar)
+                        switch (colref.Fields.Count)
                         {
-                            table.Columns.AddRange(scope.ScopeTablesList.SelectMany(tb => tb.Table.Columns));
+                            case 2:
+                                string tableName = colref.Fields.First().String.Sval;
 
-                            continue;
-                        }
-
-                        string tableName = colref.Fields.First().String.Sval;
-
-                        switch (colref.Fields[1].NodeCase)
-                        {
-                            case Node.NodeOneofCase.AStar:
-                                table.Columns.AddRange(scope.ScopeTablesList.FirstOrDefault(tb => (tb.Alias ?? tb.Table.Name) == tableName).Table.Columns);
-                                break;
-
-                            case Node.NodeOneofCase.String:
-                                table.Columns.Add(new Services.Models.DbModels.ColumnModel()
+                                switch (colref.Fields[1].NodeCase)
                                 {
-                                    ColumnName = !string.IsNullOrWhiteSpace(resTarget.Name) ? resTarget.Name : colref.Fields[1].String.Sval
-                                });
+                                    case Node.NodeOneofCase.AStar:
+                                        table.Columns.AddRange(SearchTableInScopeStack(tableName).Columns);
+                                        break;
+
+                                    case Node.NodeOneofCase.String:
+                                        var colModel = SearchColumnTableInScopeStack(tableName, colref.Fields[1].String.Sval);
+
+                                        if (colModel.ColumnModel is not null)
+                                            colModel.ColumnModel.ColumnName = !string.IsNullOrWhiteSpace(resTarget.Name) ? resTarget.Name : colref.Fields[1].String.Sval;
+
+                                        table.Columns.Add(colModel.ColumnModel ?? new ColumnModel()
+                                            {
+                                                ColumnName = !string.IsNullOrWhiteSpace(resTarget.Name) ? resTarget.Name : colref.Fields[1].String.Sval
+                                            });
+                                        break;
+                                }
+                                break;
+
+                            case 1:
+                                switch (colref.Fields[0].NodeCase)
+                                {
+                                    case Node.NodeOneofCase.AStar:
+                                        table.Columns.AddRange(scope.ScopeTablesList.SelectMany(tb => tb.Table.Columns));
+                                        break;
+
+                                    case Node.NodeOneofCase.String:
+                                        var colModel = SearchColumnTableInScopeStack(null, colref.Fields[0].String.Sval);
+
+                                        if (colModel.ColumnModel is not null)
+                                            colModel.ColumnModel.ColumnName = !string.IsNullOrWhiteSpace(resTarget.Name) ? resTarget.Name : colref.Fields[0].String.Sval;
+
+                                        table.Columns.Add(colModel.ColumnModel ?? new ColumnModel()
+                                        {
+                                            ColumnName = !string.IsNullOrWhiteSpace(resTarget.Name) ? resTarget.Name : colref.Fields[0].String.Sval
+                                        });
+                                        break;
+                                }
+                                break;
+
+                            default:
                                 break;
                         }
+
                         break;
 
                     default:
-                        table.Columns.Add(new Services.Models.DbModels.ColumnModel
+                        table.Columns.Add(new ColumnModel
                         {
                             ColumnName = resTarget.Name,
                         });
@@ -163,7 +191,7 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
                     cte.Table = table;
                     break;
                 default:
-                    throw new Exception();
+                    break;
             }
 
             BeforeLeaveScope();
@@ -236,7 +264,7 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
             {
                 tableModel = Context.GetDBTableModel(rangeVar.Schemaname, rangeVar.Relname)
                     ?? currentScope.SubqueryTables.FirstOrDefault(item => item.Table.Name == rangeVar.Relname)?.Table
-                    ?? currentScope.CTEList.FirstOrDefault(item => item.CTEName ==  rangeVar.Relname)?.Table
+                    ?? SearchCTEInScopeStack(rangeVar.Relname)
                     ?? throw new Exception();
 
                 var item = (rangeVar.Alias?.Aliasname, tableModel);
@@ -348,9 +376,10 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
             base.ProcessRangeSubselect_ReverseTraversal(node);
         }
 
-        protected TableModel SearchTableInScopeStack(string alias, string columnName)
+        protected (TableModel TableModel, ColumnModel ColumnModel) SearchColumnTableInScopeStack(string alias, string columnName)
         {
-            TableModel result = default;
+            (TableModel TableModel, ColumnModel ColumnModel) result = default;
+
             foreach(var scope in ScopeStack)
             {
                 var queryScope = scope as QueryScope;
@@ -362,14 +391,57 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
 
                 if (string.IsNullOrWhiteSpace(alias))
                 {
-                    result = queryScope.ScopeTablesList.FirstOrDefault(item => item.Table.Columns.Any(col => col.ColumnName == columnName)).Table;
+                    ColumnModel columnModel = null;
+
+                    result = (queryScope.ScopeTablesList.FirstOrDefault(item => item.Table.Columns.Any(col =>
+                    {
+                        if (col.ColumnName != columnName)
+                        {
+                            return false;
+                        }
+
+                        columnModel = col;
+                        return true;
+                    })).Table, columnModel?.Clone());
                 }
                 else
                 {
-                    result = queryScope?.ScopeTablesList.FirstOrDefault(item => item.Alias == alias && item.Table.Columns.Any(col => col.ColumnName == columnName)).Table;
+                    ColumnModel columnModel = null;
+
+                    result = (queryScope?.ScopeTablesList.FirstOrDefault(item => (item.Alias ?? item.Table.Name) == alias && item.Table.Columns.Any(col => 
+                    {
+                        if (col.ColumnName != columnName)
+                            return false;
+
+                        columnModel = col;
+                        return true;
+                    })).Table, columnModel?.Clone());
                 }
 
-                if(result is not null)
+                if(result.ColumnModel is not null)
+                {
+                    break;
+                }
+            }
+
+            return result;
+        }
+
+        protected TableModel SearchTableInScopeStack(string alias)
+        {
+            TableModel result = default;
+            foreach (var scope in ScopeStack)
+            {
+                var queryScope = scope as QueryScope;
+
+                if (queryScope is null)
+                {
+                    continue;
+                }
+
+                result = queryScope?.ScopeTablesList.FirstOrDefault(item => (item.Alias ?? item.Table.Name) == alias).Table;
+
+                if (result is not null)
                 {
                     break;
                 }
@@ -579,6 +651,24 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
             {
 
             }
+        }
+
+        public TableModel SearchCTEInScopeStack(string name)
+        {
+            foreach(var scope in ScopeStack)
+            {
+                if (scope is not QueryScope queryScope)
+                {
+                    throw new Exception();
+                }
+
+                var table = queryScope.CTEList.FirstOrDefault(item => item.CTEName == name)?.Table;
+
+                if (table is not null)
+                    return table;
+            }
+
+            return null;
         }
     }
 }
