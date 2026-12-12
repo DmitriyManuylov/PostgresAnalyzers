@@ -101,15 +101,12 @@ namespace Analyzers
 
                 Node nodeToCompare = null;
                 ColumnRef columnRefToCompare = null;
-                string columnRefTable = null;
                 string columnRefName = null;
 
-
-                int depth = 0;
                 var currentNode = node;
                 var parentNode = node.Parent;
 
-                while (parentNode is not null)
+                while (parentNode is not null && parentNode.PgNodeDialectType == PgNodeDialectType.PgSql)
                 {
                     nodeToCompare = null;
 

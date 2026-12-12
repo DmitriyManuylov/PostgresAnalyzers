@@ -88,7 +88,7 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
             ScopeStack.Push(scope);
             var selectStmt = node.PgSqlNode.SelectStmt;
 
-            if (parentScope is null)
+            if (parentScope is null || node.Parent is null || node.Parent.PgNodeDialectType == PgNodeDialectType.PlPgSql)
             {
                 BeforeLeaveScope();
                 ScopeStack.Pop();
@@ -163,7 +163,7 @@ namespace PgQuery.AnalyzerLib.GenericWalkers
                     cte.Table = table;
                     break;
                 default:
-                    throw new Exception();
+                    break;
             }
 
             BeforeLeaveScope();
