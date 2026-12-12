@@ -3,6 +3,7 @@ using Google.Protobuf;
 using PgQuery;
 using PgQuery.AnalyzerLib.GenericWalkers;
 using PgQuery.AnalyzerLib.GenericWalkers.Models.SemanticAnalyzer;
+using PgQuery.AnalyzerLib.Services.Models.DbModels;
 using PgQuery.Analyzers.Models.ParametersTypeCastAnalyzer;
 using PgQuery.Parser;
 using PgQueryAnalyzerLib.AnalyzeContext;
@@ -66,6 +67,21 @@ namespace Analyzers
         protected override void ProcessSelectStmt_DirectTraversal(PgGenericNode node)
         {
             base.ProcessSelectStmt_DirectTraversal(node);
+
+            beforeScopeLeaveActions.Add(CurrentScope, []);
+        }
+
+        protected override void ProcessUpdateStmt_DirectTraversal(PgGenericNode node)
+        {
+            base.ProcessUpdateStmt_DirectTraversal(node);
+
+            beforeScopeLeaveActions.Add(CurrentScope, []);
+        }
+
+        protected override void ProcessDeleteStmt_DirectTraversal(PgGenericNode node)
+        {
+            base.ProcessDeleteStmt_DirectTraversal(node);
+
             beforeScopeLeaveActions.Add(CurrentScope, []);
         }
 
@@ -76,6 +92,9 @@ namespace Analyzers
 
         protected override void ProcessParamRef_ReverseTraversal(PgGenericNode node)
         {
+            if (ScopeStack.Any(item => item.Node.PgNodeDialectType == PgNodeDialectType.PlPgSql))
+                return;
+
             var whereClause = Context.GetNearestNodeByType(node => new List<string>
                 {
                     nameof(SelectStmt.WhereClause),
@@ -83,33 +102,33 @@ namespace Analyzers
                 }
             .Contains(node.SubOperation));
 
-            var scopeLeaveActions = beforeScopeLeaveActions[CurrentScope];
+            if (!beforeScopeLeaveActions.TryGetValue(CurrentScope, out var scopeLeaveActions))
+                return;
+
+            if (whereClause is null)
+            {
+                return;
+            }
+
             scopeLeaveActions.Add(() =>
             {
                 var scope = CurrentScope as QueryScope;
-
-                if (whereClause is null)
-                {
-                    return;
-                }
 
                 var paramRef = node.PgSqlNode.ParamRef;
 
                 PgGenericNode typeCastStmt = null;
                 string parameterName = Context.QueryParameters[paramRef.Number - 1];
                 TableModel comparableTable = null;
+                ColumnModel columnModel = null;
 
                 Node nodeToCompare = null;
                 ColumnRef columnRefToCompare = null;
-                string columnRefTable = null;
                 string columnRefName = null;
 
-
-                int depth = 0;
                 var currentNode = node;
                 var parentNode = node.Parent;
 
-                while (parentNode is not null)
+                while (parentNode is not null && parentNode.PgNodeDialectType == PgNodeDialectType.PgSql)
                 {
                     nodeToCompare = null;
 
@@ -153,11 +172,11 @@ namespace Analyzers
                     {
                         case 2:
                             columnRefName = refNameList[1];
-                            comparableTable = base.SearchTableInScopeStack(refNameList[0], columnRefName);
+                            (comparableTable, columnModel) = base.SearchColumnTableInScopeStack(refNameList[0], columnRefName);
                             break;
                         case 1:
                             columnRefName = refNameList[0];
-                            comparableTable = base.SearchTableInScopeStack(null, columnRefName);
+                            (comparableTable, columnModel) = base.SearchColumnTableInScopeStack(null, columnRefName);
                             break;
                     }
 
@@ -170,18 +189,17 @@ namespace Analyzers
                 }
 
                 var indices = comparableTable?.Indices.Where(index => index.Columns.Any(col => col.ColumnName == columnRefName));
-                var column = comparableTable.Columns.FirstOrDefault(col => col.ColumnName == columnRefName);
 
                 var parameterTypeCastAnalyzeModel = new ParameterTypeCastAnalyzeModel
                 {
                     ParameterName = parameterName,
                     ComparableDBColumn = new PgQuery.AnalyzerLib.GenericWalkers.Models.SemanticAnalyzer.Results.ComparableDBColumn
                     {
-                        SchemaName = comparableTable.DBSchemaModel.Name,
+                        SchemaName = comparableTable.DBSchemaModel?.Name,
                         TableName = comparableTable.Name,
-                        ColumnName = column.ColumnName,
-                        ColumnType = column.TypeName,
-                        TypeMod = column.TypeMode,
+                        ColumnName = columnModel.ColumnName,
+                        ColumnType = columnModel.TypeName,
+                        TypeMod = columnModel.TypeMode,
                         HasIndex = indices.Any(),
                     },
                 };
